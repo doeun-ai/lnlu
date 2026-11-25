@@ -990,8 +990,16 @@ document.addEventListener('input', function (e) {
   if (el.dataset.m) {
     var v = el.value; if (el.dataset.money) v = String(v).replace(/[^0-9]/g, '');
     setPath(S.ui, el.dataset.m, v);
-    if (el.dataset.live) render();
+    // 한글 조합 중에는 다시 그리지 않음 (ㄱㅏ 로 쪼개지는 문제)
+    if (el.dataset.live && !e.isComposing && !composing) render();
   }
+});
+var composing = false;
+document.addEventListener('compositionstart', function () { composing = true; });
+document.addEventListener('compositionend', function (e) {
+  composing = false;
+  var el = e.target;
+  if (el.dataset && el.dataset.m && el.dataset.live) { setPath(S.ui, el.dataset.m, el.value); render(); }
 });
 document.addEventListener('change', function (e) {
   var el = e.target;
