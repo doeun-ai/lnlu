@@ -492,7 +492,8 @@ VIEWS.channel = function (r) {
     '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><div class="box2"><small>누적매출</small><b>' + won(rev) + '</b></div><div class="box2"><small>부가비용</small><b>' + won(-extra) + '</b></div></div></section>' +
     '<section style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><div class="card pad" style="gap:4px;padding:16px"><span class="eyebrow">보유재고</span><b style="font-size:22px">' + chStockTotal(c.id) + '개</b></div><div class="card pad" style="gap:4px;padding:16px"><span class="eyebrow">누적판매</span><b style="font-size:22px">' + sold + '개</b></div></section>' +
     (closed ? '' : '<div class="tiles"><a class="tile" href="#/register?kind=sale&mode=' + (c.defaultMode === '수기' ? 'manual' : 'auto') + '&ch=' + encodeURIComponent(c.id) + '" style="background:var(--sale-bg);color:var(--sale-ink);min-height:56px"><b>판매 등록</b></a><a class="tile" href="#/register?kind=in&mode=manual&ch=' + encodeURIComponent(c.id) + '" style="background:var(--in-bg);color:var(--in-ink);min-height:56px"><b>입고 등록</b></a></div>') +
-    '<section class="card pad" aria-label="월별 판매수량"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>월별 판매수량</h2></div><div style="display:flex;align-items:flex-end;gap:10px;height:120px">' + bars + '</div></section>' +
+    '<section class="card pad" aria-label="월별 추이"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>' + (u.chart === 'rev' ? '월별 매출' : '월별 판매수량') + '</h2><div style="flex:0 0 160px">' + seg([['qty', '판매수량'], ['rev', '매출']], u.chart || 'qty', 'chChart') + '</div></div>' +
+    (u.chart === 'rev' ? revChart(c, months, series) : '<div style="display:flex;align-items:flex-end;gap:10px;height:120px">' + bars + '</div>') + '</section>' +
     '<section aria-label="제품별 재고" style="display:flex;flex-direction:column;gap:8px"><div class="sec-title"><h2>제품별 재고</h2><a href="#/stock" style="font-size:14px;font-weight:600">작업실</a></div>' +
     '<div class="chips"><button type="button" class="chip warn' + (u.low ? ' on' : '') + '" data-a="toggleLow" aria-pressed="' + !!u.low + '">1개 이하</button></div>' +
     '<div class="card" style="border-radius:16px">' + (cats || '<div class="empty">입고된 제품이 없어요</div>') + '</div></section>' +
@@ -514,6 +515,28 @@ function findBatch(id) {
   var all = batches(S.data.stock);
   for (var i = 0; i < all.length; i++) if (all[i].items.some(function (x) { return x.id === id; })) return all[i];
   return null;
+}
+// 월별 매출 추이 (정산 기준 · 입금 전은 예상액, 점선/빈 점)
+function revChart(c, months, series) {
+  var vals = months.map(function (m, i) { var ns = netSales(c.id, m); return series[i] === null ? null : { v: ns.amt, est: ns.est }; });
+  var max = Math.max.apply(null, vals.map(function (x) { return x ? x.v : 0; }).concat([1]));
+  var W = 330, H = 120, top = 22, bot = 22, n = months.length, step = W / n;
+  var pts = vals.map(function (x, i) { return x ? { x: step * i + step / 2, y: top + (H - top - bot) * (1 - x.v / max), v: x.v, est: x.est } : null; });
+  var seg = '';
+  for (var i = 1; i < pts.length; i++) {
+    var a = pts[i - 1], b = pts[i]; if (!a || !b) continue;
+    seg += '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + esc(c.color) + '" stroke-width="2.5" stroke-linecap="round"' + (b.est ? ' stroke-dasharray="4 4"' : '') + '/>';
+  }
+  var short = function (v) { return v >= 10000 ? Math.round(v / 1000) / 10 + '만' : v.toLocaleString('ko-KR'); };
+  var dots = pts.map(function (p, i) {
+    var last = i === n - 1;
+    var lab = '<text x="' + (step * i + step / 2) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="11" fill="#6E6E73" font-weight="' + (last ? 700 : 400) + '">' + mLabel(months[i]) + '</text>';
+    if (!p) return lab + '<text x="' + (step * i + step / 2) + '" y="' + (H - bot - 4) + '" text-anchor="middle" font-size="11" fill="#C7C7CC">-</text>';
+    return lab + '<circle cx="' + p.x + '" cy="' + p.y + '" r="4" fill="' + (p.est ? '#FFFFFF' : esc(c.color)) + '" stroke="' + esc(c.color) + '" stroke-width="2"/>' +
+      '<text x="' + p.x + '" y="' + (p.y - 9) + '" text-anchor="middle" font-size="11" font-weight="' + (last ? 700 : 500) + '" fill="' + (p.est ? '#8E8E93' : '#1D1D1F') + '">' + short(p.v) + '</text>';
+  }).join('');
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="최근 6개월 정산 기준 매출">' +
+    '<line x1="0" y1="' + (H - bot) + '" x2="' + W + '" y2="' + (H - bot) + '" stroke="#F2F2F7"/>' + seg + dots + '</svg>';
 }
 function batches(rows) {
   var g = {}, order = [];
@@ -1104,6 +1127,7 @@ var ACT = {
   toggleLow: function () { S.ui.low = !S.ui.low; render(); },
   openLog: function (v) { S.ui.openLog = S.ui.openLog === +v ? null : +v; render(); },
   logMore: function () { S.ui.logMore = true; render(); },
+  chChart: function (v) { S.ui.chart = v; render(); },
   topCh: function (v) { S.ui.topCh = v; S.ui.topMore = false; render(); },
   topMore: function () { S.ui.topMore = !S.ui.topMore; render(); },
   openLow: function (v) { S.ui.openLow = S.ui.openLow === v ? null : v; render(); },
